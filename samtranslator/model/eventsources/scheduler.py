@@ -121,8 +121,11 @@ class SchedulerEventSource(ResourceMacro):
 
         execution_role_arn: Union[str, Dict[str, Any]] = self.RoleArn  # type: ignore[assignment]
         if not execution_role_arn:
+            # For state machine with UseAliasAsEventTarget, use state_machine for IAM policy
+            state_machine = kwargs.get("state_machine")
             execution_role = self._construct_execution_role(
-                target, target_type, passthrough_resource_attributes, dlq_queue_arn, self.PermissionsBoundary
+                target, target_type, passthrough_resource_attributes, dlq_queue_arn, self.PermissionsBoundary,
+                state_machine=state_machine
             )
             resources.append(execution_role)
             execution_role_arn = execution_role.get_runtime_attr("arn")
@@ -170,13 +173,20 @@ class SchedulerEventSource(ResourceMacro):
         passthrough_resource_attributes: Dict[str, Any],
         dlq_queue_arn: Optional[str],
         permissions_boundary: Optional[str],
+        state_machine: Optional[Resource] = None,
     ) -> IAMRole:
-        """Constructs the execution role for Scheduler Schedule."""
+        """Constructs the execution role for Scheduler Schedule.
+
+        :param state_machine: Optional base state machine to use for IAM policy ARN.
+            When using alias as event target, the states:StartExecution action requires the unqualified state machine ARN.
+        """
         if target_type == _SchedulerScheduleTargetType.FUNCTION:
             policy = IAMRolePolicies.lambda_invoke_function_role_policy(target.get_runtime_attr("arn"), self.logical_id)
         elif target_type == _SchedulerScheduleTargetType.STATE_MACHINE:
+            # Use state_machine if provided (for alias case), otherwise use target
+            policy_resource = state_machine if state_machine else target
             policy = IAMRolePolicies.step_functions_start_execution_role_policy(  # type: ignore[no-untyped-call]
-                target.get_runtime_attr("arn"), self.logical_id
+                policy_resource.get_runtime_attr("arn"), self.logical_id
             )
         else:
             raise RuntimeError(f"Unexpected target type {target_type.name}")

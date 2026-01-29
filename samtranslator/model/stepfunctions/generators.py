@@ -355,6 +355,10 @@ class StateMachineGenerator:
                     if self.use_alias_as_event_target
                     else self.state_machine
                 )
+                # When using alias as event target, pass the base state machine for IAM policy
+                # since states:StartExecution requires the unqualified state machine ARN
+                if self.use_alias_as_event_target:
+                    kwargs["state_machine"] = self.state_machine
                 resources += eventsource.to_cloudformation(resource=target_resource, **kwargs)
 
         return resources

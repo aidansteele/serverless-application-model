@@ -57,6 +57,7 @@ class EventSource(ResourceMacro, metaclass=ABCMeta):
         permissions_boundary: Optional[str],
         prefix: Optional[str],
         suffix: str = "",
+        state_machine: Optional[StepFunctionsStateMachine] = None,
     ) -> IAMRole:
         """Constructs the IAM Role resource allowing the event service to invoke
         the StartExecution API of the state machine resource it is associated with.
@@ -65,6 +66,8 @@ class EventSource(ResourceMacro, metaclass=ABCMeta):
         :param string permissions_boundary: The ARN of the policy used to set the permissions boundary for the role
         :param string prefix: Prefix to use for the logical ID of the IAM role
         :param string suffix: Suffix to add for the logical ID of the IAM role
+        :param model.stepfunctions.StepFunctionsStateMachine state_machine: Optional base state machine to use for IAM policy ARN.
+            When using alias as event target, the states:StartExecution action requires the unqualified state machine ARN.
 
         :returns: the IAM Role resource
         :rtype: model.iam.IAMRole
@@ -74,7 +77,9 @@ class EventSource(ResourceMacro, metaclass=ABCMeta):
         event_role.AssumeRolePolicyDocument = IAMRolePolicies.construct_assume_role_policy_for_service_principal(
             self.principal
         )
-        state_machine_arn = resource.get_runtime_attr("arn")
+        # Use state_machine if provided (for alias case), otherwise use resource
+        policy_resource = state_machine if state_machine else resource
+        state_machine_arn = policy_resource.get_runtime_attr("arn")
         event_role.Policies = [
             IAMRolePolicies.step_functions_start_execution_role_policy(state_machine_arn, role_logical_id)  # type: ignore[no-untyped-call]
         ]
@@ -146,7 +151,8 @@ class Schedule(EventSource):
 
         role: Union[IAMRole, str, Dict[str, Any]]
         if self.RoleArn is None:
-            role = self._construct_role(resource, permissions_boundary, prefix=None)
+            state_machine = kwargs.get("state_machine")
+            role = self._construct_role(resource, permissions_boundary, prefix=None, state_machine=state_machine)
             resources.append(role)
         else:
             role = self.RoleArn
@@ -262,10 +268,12 @@ class CloudWatchEvent(EventSource):
 
         resources.append(events_rule)
 
+        state_machine = kwargs.get("state_machine")
         role = self._construct_role(
             resource,
             permissions_boundary,
             prefix=None,
+            state_machine=state_machine,
         )
         resources.append(role)
 
@@ -375,7 +383,8 @@ class Api(EventSource):
             # Convert to lower case so that user can specify either GET or get
             self.Method = self.Method.lower()
 
-        role = self._construct_role(resource, permissions_boundary, prefix=None)
+        state_machine = kwargs.get("state_machine")
+        role = self._construct_role(resource, permissions_boundary, prefix=None, state_machine=state_machine)
         resources.append(role)
 
         explicit_api = kwargs["explicit_api"]
